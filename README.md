@@ -1,126 +1,161 @@
-# 🎓 Personal Assistant — учебный проект для практики Docker
+# Personal Assistant — Лабораторная работа №5 (Kubernetes)
 
-Простое FastAPI-приложение, которое используется как основа для лабораторной работы по Docker.
+Многосервисное FastAPI-приложение с базой данных PostgreSQL и кэшированием в Redis, развёрнутое в локальном кластере Kubernetes (`minikube`) с использованием декларативных манифестов.
 
-## 📁 Структура проекта
+## Структура проекта
 
 ```
-simple_example/
+assist-py/
 ├── app/
-│   └── main.py              # FastAPI-приложение
-├── requirements.txt          # Python-зависимости
+│   └── main.py                     # FastAPI-приложение (PostgreSQL + Redis + hostname пода)
+├── k8s/
+│   ├── app-configmap.yaml          # ConfigMap с открытыми настройками (APP_OWNER, REDIS_URL, CACHE_TTL)
+│   ├── app-secret.example.yaml     # Шаблон Secret с паролями и ключами
+│   ├── app-deployment.yaml         # Deployment приложения с readinessProbe и livenessProbe
+│   ├── app-service.yaml            # Service (NodePort) для внешнего доступа к API
+│   ├── app-ingress.yaml            # Ingress для маршрутизации по домену grekov.local
+│   ├── postgres-pvc.yaml           # PersistentVolumeClaim (1Gi) для сохранности данных БД
+│   ├── postgres-deployment.yaml    # Deployment PostgreSQL 15
+│   ├── postgres-service.yaml       # Service (ClusterIP) для внутреннего доступа к БД
+│   ├── redis-deployment.yaml       # Deployment Redis 7-alpine
+│   └── redis-service.yaml          # Service (ClusterIP) для внутреннего доступа к кэшу
+├── Dockerfile                      # Сборка контейнера приложения
+├── requirements.txt                # Python-зависимости
+├── .gitignore                      # Исключение реального k8s/app-secret.yaml из Git
 └── README.md
 ```
 
-## 💻 Локальный запуск (без Docker)
+## Развёртывание в Kubernetes (Minikube)
 
-### 1. Установить зависимости
+### 1. Запуск локального кластера и подготовка образов
 
-```bash
-cd simple_example
-pip install -r requirements.txt
-```
-
-### 2. Задать переменные окружения
-
-**macOS / Linux:**
+Запустите кластер `minikube`, соберите Docker-образ приложения и загрузите его во внутренний реестр кластера:
 
 ```bash
-export APP_OWNER=ВашеИмя
-export APP_SECRET=ваш_секретный_ключ
+minikube start --driver=docker --cpus=2 --memory=4096
+docker build -t grekov-assistant:v5 .
+minikube image load grekov-assistant:v5
 ```
 
-**Windows (PowerShell):**
-
-```powershell
-$env:APP_OWNER="ВашеИмя"
-$env:APP_SECRET="ваш_секретный_ключ"
-```
-
-**Windows (CMD):**
-
-```cmd
-set APP_OWNER=ВашеИмя
-set APP_SECRET=ваш_секретный_ключ
-```
-
-> Если не задать переменные, приложение запустится со значениями по умолчанию: `anonymous` / `default_secret`.
-
-### 3. Запустить сервер
+*(Опционально, при медленном соединении с Docker Hub внутри кластера предварительно загрузите базовые образы БД и кэша):*
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+docker pull postgres:15 && minikube image load postgres:15
+docker pull redis:7-alpine && minikube image load redis:7-alpine
 ```
 
-Флаг `--reload` автоматически перезапускает сервер при изменении кода.
+### 2. Создание файла секретов
 
-### 4. Открыть в браузере
+Скопируйте шаблон секретов и задайте реальные значения (файл `k8s/app-secret.yaml` добавлен в `.gitignore` и не попадает в репозиторий):
 
-- Приложение: **http://localhost:8000**
-- Swagger UI: **http://localhost:8000/docs**
+```bash
+cp k8s/app-secret.example.yaml k8s/app-secret.yaml
+```
 
-## 📡 Эндпоинты
+Отредактируйте `k8s/app-secret.yaml`:
 
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/` | Главная страница — приветствие и список эндпоинтов |
-| GET | `/health` | Healthcheck — статус приложения |
-| GET | `/docs` | Swagger UI — интерактивная документация (встроена в FastAPI) |
-| GET | `/me` | Информация о владельце (из переменных окружения) |
-| GET | `/secret/{key}` | Проверка секретного ключа — убедитесь, что `APP_SECRET` пробрасывается |
-| GET | `/weather/{city}` | Текущая погода в городе через Open-Meteo API |
-| POST | `/notes` | Создать заметку (тело: `{"text": "..."}`) |
-| GET | `/notes` | Получить все заметки |
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grekov-app-secret
+type: Opaque
+stringData:
+  APP_SECRET: "secret86grekov"
+  POSTGRES_PASSWORD: "pgpass_86"
+```
+
+### 3. Включение Ingress и применение манифестов
+
+```bash
+minikube addons enable ingress
+kubectl apply -f k8s/
+```
+
+Дождитесь перехода всех подов в статус `Running` (`1/1` в колонке `READY`):
+
+```bash
+kubectl get pods
+```
+
+### 4. Получение адреса приложения
+
+Узнайте внешний IP и порт узла кластера для сервиса `NodePort`:
+
+```bash
+minikube service grekov-app --url
+# Пример вывода: http://192.168.49.2:31289
+```
+
+## Эндпоинты
+
+| Метод | URL | Описание | 
+| ----- | ----- | ----- | 
+| `GET` | `/` | Главная страница — приветствие, имя владельца и `hostname` пода Kubernetes | 
+| `GET` | `/health` | Healthcheck — проверка соединения с PostgreSQL и Redis (используется в пробах K8s) | 
+| `GET` | `/docs` | Swagger UI — интерактивная документация FastAPI | 
+| `GET` | `/me` | Информация о владельце и префиксе секретного ключа | 
+| `GET` | `/secret/{key}` | Проверка секретного ключа из `Secret` | 
+| `GET` | `/weather/{city}` | Погода в городе (Open-Meteo API с кэшированием в Redis по схеме Cache-Aside) | 
+| `GET` | `/cache/stats` | Статистика закэшированных городов в Redis и текущий `TTL` | 
+| `POST` | `/notes` | Создать заметку в PostgreSQL (тело: `{"text": "..."}`) | 
+| `GET` | `/notes` | Получить список всех заметок из PostgreSQL | 
 
 ### Примеры запросов
 
+Подставьте актуальный адрес, который вернула команда `minikube service grekov-app --url` (например, `http://192.168.49.2:31289`):
+
 ```bash
-# Главная
-curl http://localhost:8000/
+URL=$(minikube service grekov-app --url)
 
-# Погода в Москве
-curl http://localhost:8000/weather/Moscow
+# Главная (имя пода в hostname и APP_OWNER из ConfigMap)
+curl -s $URL/ | python3 -m json.tool
 
-# Проверка секретного ключа
-curl http://localhost:8000/secret/ваш_секретный_ключ
+# Проверка здоровья приложения, PostgreSQL и Redis
+curl -s $URL/health | python3 -m json.tool
 
-# Создать заметку
-curl -X POST http://localhost:8000/notes \
+# Погода в Москве: 1-й запрос -> "source": "api", 2-й запрос -> "source": "cache"
+curl -s $URL/weather/Moscow | python3 -m json.tool
+curl -s $URL/weather/Moscow | python3 -m json.tool
+
+# Создать заметку в PostgreSQL
+curl -s -X POST $URL/notes \
   -H "Content-Type: application/json" \
-  -d '{"text": "Моя первая заметка"}'
+  -d '{"text": "k8s test note"}' | python3 -m json.tool
 
-# Получить заметки
-curl http://localhost:8000/notes
+# Получить все заметки из PostgreSQL
+curl -s $URL/notes | python3 -m json.tool
 ```
 
-## 🔑 Переменные окружения
+## Конфигурация и секреты (ConfigMap и Secret)
 
-| Переменная | Описание | Значение по умолчанию |
-|------------|----------|-----------------------|
-| `APP_OWNER` | Имя владельца приложения | `anonymous` |
-| `APP_SECRET` | Секретный ключ для эндпоинта `/secret/{key}` | `default_secret` |
+| Переменная | Источник в K8s | Описание | Значение | 
+| ----- | ----- | ----- | ----- | 
+| `APP_OWNER` | `ConfigMap` (`grekov-app-config`) | Имя владельца приложения | `Иван Греков` | 
+| `REDIS_URL` | `ConfigMap` (`grekov-app-config`) | Адрес внутреннего сервиса Redis | `redis://grekov-redis:6379/0` | 
+| `CACHE_TTL` | `ConfigMap` (`grekov-app-config`) | Время жизни кэша погоды (в секундах) | `120` | 
+| `APP_SECRET` | `Secret` (`grekov-app-secret`) | Секретный ключ приложения | `secret86grekov` | 
+| `POSTGRES_PASSWORD` | `Secret` (`grekov-app-secret`) | Пароль пользователя БД `user_86` | `pgpass_86` | 
+| `DATABASE_URL` | `Deployment` (env + Secret) | Строка подключения к PostgreSQL | `postgresql://user_86:$(POSTGRES_PASSWORD)@grekov-postgres:5432/assistant_86` | 
 
+## API погоды — важно для пользователей из РФ
 
-## 🌤 API погоды — важно для пользователей из РФ
+Эндпоинт `/weather/{city}` обращается к открытому API Open-Meteo (бесплатный, без ключа):
 
-Эндпоинт `/weather/{city}` обращается к открытому API **[Open-Meteo](https://open-meteo.com/)** (бесплатный, без ключа):
+1. **Геокодинг** — `geocoding-api.open-meteo.com` — получает координаты города;
+2. **Прогноз** — `api.open-meteo.com` — получает текущую погоду по координатам.
 
-1. **Геокодинг** — `geocoding-api.open-meteo.com` — получает координаты города
-2. **Прогноз** — `api.open-meteo.com` — получает текущую погоду по координатам
-
-### ⚠️ Блокировки РКН
+### Блокировки РКН
 
 Домены `open-meteo.com` могут быть недоступны из российских сетей из-за блокировок РКН.
 
-Если эндпоинт `/weather/{city}` возвращает ошибку таймаута — **необходимо использовать средства обхода блокировок:**
+Если эндпоинт `/weather/{city}` возвращает ошибку таймаута — включите VPN на хост-машине, где запущен кластер `minikube`.
 
-- **VPN** — включите VPN на машине, где запущен Docker
+## Как проверить, что всё работает
 
-## ✅ Как проверить, что всё работает
-
-1. `curl http://localhost:8000/` — должен вернуть приветствие с вашим именем
-2. `curl http://localhost:8000/me` — должен показать `secret_prefix` (первые 6 символов вашего ключа)
-3. `curl http://localhost:8000/secret/ваш_ключ` — должен вернуть `LAB2_SUCCESS_ВАШЕИМЯ`
-4. `curl http://localhost:8000/weather/London` — должен вернуть температуру, влажность, ветер
-5. `docker inspect --format='{{.State.Health.Status}}' personal-assistant` — должен вернуть `healthy`
-
+1. **`kubectl get pods`** — все три пода (`grekov-app`, `grekov-postgres`, `grekov-redis`) находятся в статусе `Running` (`1/1`).
+2. **`kubectl describe pod -l app=grekov-app`** — настроены пробы `Liveness` и `Readiness`, условие `Ready` имеет статус `True`.
+3. **`curl -s $URL/`** — возвращает приветствие, `"owner": "Иван Греков"` и имя пода Kubernetes в поле `"hostname"`.
+4. **`curl -s $URL/health`** — возвращает `"status": "healthy"`, `"database": "connected"` и `"redis": "connected"`.
+5. **Двойной вызов `curl -s $URL/weather/Moscow`** — первый запрос возвращает `"source": "api"`, второй — `"source": "cache"`.
+6. **`POST /notes` и `GET /notes`** — сохраняет и возвращает заметки с полем `"storage": "postgres"`, данные сохраняются при перезапуске пода БД благодаря `grekov-postgres-pvc`.
