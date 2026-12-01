@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grekov-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grekov-app
+  template:
+    metadata:
+      labels:
+        app: grekov-app
+    spec:
+      containers:
+        - name: app
+          image: grekov-assistant:v5
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8086
+          envFrom:
+            - configMapRef:
+                name: grekov-app-config
+            - secretRef:
+                name: grekov-app-secret
+          env:
+            - name: DATABASE_URL
+              value: "postgresql://user_86:$(POSTGRES_PASSWORD)@grekov-postgres:5432/assistant_86"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 15
+            periodSeconds: 20
