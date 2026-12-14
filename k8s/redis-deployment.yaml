@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grekov-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grekov-redis
+  template:
+    metadata:
+      labels:
+        app: grekov-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
