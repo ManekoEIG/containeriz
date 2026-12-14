@@ -3,6 +3,6 @@ kind: ConfigMap
 metadata:
   name: grekov-app-config
 data:
-  APP_OWNER: "Иван Греков"
+  APP_OWNER: "grekov"
   REDIS_URL: "redis://grekov-redis:6379/0"
   CACHE_TTL: "120"

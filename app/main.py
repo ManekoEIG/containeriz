@@ -80,7 +80,12 @@ CITIES = {
 
 @app.get("/")
 async def root():
-    return {"message": f"Hello from Personal Assistant of {OWNER}!"}
+    return {
+        "message": f"Hello v2 from Personal Assistant of {OWNER}!",
+        "owner": OWNER,
+        "hostname": socket.gethostname(),
+        "server_time": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @app.get("/health")
@@ -208,11 +213,4 @@ async def secret_flag(key: str):
         return {"flag": f"LAB4_SUCCESS_{OWNER.upper()}"}
     raise HTTPException(status_code=403, detail="Invalid secret key")
 
-@app.get("/")
-async def root():
-    return {
-        "message": f"Hello from Personal Assistant of {OWNER}!",
-        "owner": OWNER,
-        "hostname": socket.gethostname(),
-        "server_time": datetime.now(timezone.utc).isoformat(),
-    }
+
