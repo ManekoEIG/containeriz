@@ -81,7 +81,7 @@ CITIES = {
 @app.get("/")
 async def root():
     return {
-        "message": f"Hello v2 from Personal Assistant of {OWNER}!",
+        "message": f"Hello v3 from Personal Assistant of {OWNER}!",
         "owner": OWNER,
         "hostname": socket.gethostname(),
         "server_time": datetime.now(timezone.utc).isoformat(),
