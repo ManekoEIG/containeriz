@@ -3,10 +3,6 @@ name: ci-cd
 on:
   push:
     branches: [main, lab-6]
-    paths:
-      - "solutions/assist-py/**"
-      - "assist-py/**"
-      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,9 +15,6 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: solutions/assist-py
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -57,7 +50,7 @@ jobs:
             type=raw,value=latest
       - uses: docker/build-push-action@v6
         with:
-          context: ./solutions/assist-py
+          context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
